@@ -642,6 +642,40 @@
       .ov-row:hover {
         background: var(--surface);
       }
+      .ov-row:hover .grip {
+        color: var(--ink-soft);
+      }
+      .ov-row.dragging {
+        opacity: 0.4;
+      }
+      .ov-row.dropabove {
+        box-shadow: inset 0 2px 0 var(--red);
+      }
+      .ov-row.dropbelow {
+        box-shadow: inset 0 -2px 0 var(--red);
+      }
+      .swatch {
+        position: relative;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        flex: none;
+        cursor: pointer;
+        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
+      }
+      .swatch:hover {
+        box-shadow: 0 0 0 2px var(--ink-soft);
+      }
+      .swatch input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+        border: none;
+        padding: 0;
+      }
       .ov-rowin {
         display: flex;
         align-items: center;
@@ -878,6 +912,10 @@
 
       /* ---------- touch devices: bigger targets ---------- */
       @media (pointer: coarse) {
+        .swatch {
+          width: 22px;
+          height: 22px;
+        }
         :root {
           --row-h: 38px;
         }
@@ -1099,6 +1137,22 @@
 
       const PHASE_VARS = ["--c0", "--c1", "--c2", "--c3"];
       const PROJ_COLORS = ["#5B7B8A", "#A6855B", "#6E7F5B", "#8A6E7B", "#7E6E55", "#4E6A6F"];
+      // A project's color: the one picked with the color dot, or a default by position.
+      function projColor(p, pi) {
+        return p.color || PROJ_COLORS[pi % PROJ_COLORS.length];
+      }
+      // Projects are shown in the order of STATE.projects' keys. Rebuild the object
+      // in a new order (ids are non-numeric strings, so key order is preserved).
+      function reorderProjects(ids) {
+        const old = STATE.projects;
+        // Lock in default colors first, so moving a project doesn't recolor the others.
+        Object.values(old).forEach((p, pi) => {
+          if (!p.color) p.color = PROJ_COLORS[pi % PROJ_COLORS.length];
+        });
+        const next = {};
+        ids.forEach((id) => (next[id] = old[id]));
+        STATE.projects = next;
+      }
       function cssVar(v) {
         return getComputedStyle(document.documentElement).getPropertyValue(v).trim();
       }
@@ -1634,12 +1688,14 @@
         let lanes = "";
         list.forEach((p, pi) => {
           const sp = projSpan(p);
-          const col = PROJ_COLORS[pi % PROJ_COLORS.length];
+          const col = projColor(p, pi);
           const over = p.tasks.filter(isOverdue).length;
           const range = sp.s !== null ? `${fmtShort(sp.s)} – ${fmtShort(sp.e)}` : "no dates";
           const expanded = ovExpanded.has(p.id);
           const caret = `<span class="disc" data-ovtoggle="${p.id}">${expanded ? "▾" : "▸"}</span>`;
-          lh += `<div class="ov-row"><div class="ov-rowin">${caret}<div class="ov-txt" data-open="${p.id}">
+          const grip = `<span class="grip" data-projgrip="${p.id}" title="Drag to reorder">⠿</span>`;
+          const swatch = `<label class="swatch" title="Change project color" style="background:${col}"><input type="color" data-projcolor="${p.id}" value="${col}" aria-label="Project color"></label>`;
+          lh += `<div class="ov-row" data-ovrow="${p.id}"><div class="ov-rowin">${grip}${caret}${swatch}<div class="ov-txt" data-open="${p.id}">
         <div class="ov-name">${escapeHtml(p.name)}</div>
         <div class="ov-meta">${range}${over ? ` · <span class="over">${over} overdue</span>` : ""}</div></div></div></div>`;
           let segs = "";
@@ -1685,9 +1741,9 @@
           `<div class="canvas">${buildBg(start, end, xOf)}${todayLine(start, end, xOf)}${load}${lanes}</div>`;
 
         document.getElementById("inspector").innerHTML =
-          '<span class="empty-note">Each project stacked on one timeline. Click the ▸ caret to expand a project\'s phases and tasks inline; click a project name or a task to open its sheet.</span>';
+          '<span class="empty-note">Each project stacked on one timeline. Drag the ⠿ grip to move a project up or down, and click its color dot to pick a new color. Click the ▸ caret to expand a project\'s phases and tasks inline; click a project name or a task to open its sheet.</span>';
         document.getElementById("hint").textContent =
-          "Expand a project with ▸ to see its tasks on the shared timeline · red load bars = 3+ projects active that week · click a task to jump to it";
+          "Drag ⠿ to reorder projects · click the color dot to change a project color · expand with ▸ to see tasks · red load bars = 3+ projects active that week";
         save();
       }
 
@@ -1762,7 +1818,7 @@
           // lane: segments colored by project + overload band where 2+ concurrent unfinished tasks
           let segs = "";
           items.forEach(({ t, projIdx }) => {
-            const col = PROJ_COLORS[projIdx % PROJ_COLORS.length];
+            const col = projColor(list[projIdx], projIdx);
             const x = xOf(parse(t.start));
             const w = Math.max(dayWidth - 1, days(parse(t.start), parse(t.end)) * dayWidth - 1);
             segs += `<div class="ovseg" style="left:${x}px;width:${w}px;background:${col};opacity:${isOverdue(t) ? 0.45 : 1}"></div>`;
@@ -1790,7 +1846,7 @@
 
           if (expanded) {
             items.forEach(({ t, projId, projName, projIdx }) => {
-              const col = PROJ_COLORS[projIdx % PROJ_COLORS.length];
+              const col = projColor(list[projIdx], projIdx);
               lh += `<div class="ov-sub lvl1" data-opentask="${projId}:${t.id}"><span class="nm">${escapeHtml(t.name)} · <span style="color:${col}">${escapeHtml(projName)}</span></span></div>`;
               const x = xOf(parse(t.start)),
                 w = Math.max(dayWidth - 2, days(parse(t.start), parse(t.end)) * dayWidth - 2);
@@ -2153,6 +2209,67 @@
         dest = Math.max(0, Math.min(arr.length, dest));
         arr.splice(dest, 0, ...block);
       }
+      // ----- All projects: change a project's color -----
+      left.addEventListener("change", (e) => {
+        const inp = e.target.closest("[data-projcolor]");
+        if (!inp) return;
+        const p = STATE.projects[inp.dataset.projcolor];
+        if (!p) return;
+        p.color = inp.value;
+        render();
+      });
+      left.addEventListener("input", (e) => {
+        // live preview while the picker is open (saved on "change")
+        const inp = e.target.closest("[data-projcolor]");
+        if (inp) inp.parentElement.style.background = inp.value;
+      });
+
+      // ----- All projects: drag the ⠿ grip to move a project up or down -----
+      left.addEventListener("pointerdown", (e) => {
+        if (viewMode !== "over") return;
+        const grip = e.target.closest("[data-projgrip]");
+        if (!grip) return;
+        e.preventDefault();
+        const id = grip.dataset.projgrip;
+        const rowEls = () => Array.from(left.querySelectorAll(".ov-row[data-ovrow]"));
+        const src = rowEls().find((r) => r.dataset.ovrow === id);
+        if (src) src.classList.add("dragging");
+        document.body.style.userSelect = "none";
+        let drop = null;
+        const clearMarks = () =>
+          rowEls().forEach((r) => r.classList.remove("dropabove", "dropbelow"));
+        function move(ev) {
+          ev.preventDefault();
+          const under = document.elementFromPoint(ev.clientX, ev.clientY);
+          const row = under && under.closest(".ov-row[data-ovrow]");
+          clearMarks();
+          drop = null;
+          if (!row || !left.contains(row) || row.dataset.ovrow === id) return;
+          const rect = row.getBoundingClientRect();
+          const after = ev.clientY > rect.top + rect.height / 2;
+          row.classList.add(after ? "dropbelow" : "dropabove");
+          drop = { hid: row.dataset.ovrow, after };
+        }
+        function up() {
+          document.removeEventListener("pointermove", move);
+          document.removeEventListener("pointerup", up);
+          document.removeEventListener("pointercancel", up);
+          clearMarks();
+          if (src) src.classList.remove("dragging");
+          document.body.style.userSelect = "";
+          if (!drop) return;
+          const ids = Object.keys(STATE.projects).filter((k) => k !== id);
+          const at = ids.indexOf(drop.hid) + (drop.after ? 1 : 0);
+          ids.splice(at, 0, id);
+          reorderProjects(ids);
+          fillProjects();
+          render();
+        }
+        document.addEventListener("pointermove", move, { passive: false });
+        document.addEventListener("pointerup", up);
+        document.addEventListener("pointercancel", up);
+      });
+
       left.addEventListener("pointerdown", (e) => {
         if (viewMode !== "sheet") return;
         const grip = e.target.closest("[data-grip]");
