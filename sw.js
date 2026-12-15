@@ -1,12 +1,12 @@
 // Schedule Sheet service worker.
 //
-// - The app page (index.html) is fetched NETWORK-FIRST: when you're online you always
-//   get the latest version from GitHub Pages, so updates show up without any manual step.
-//   When offline, the last cached copy is used.
+// - The app itself (index.html, css/, js/) is fetched NETWORK-FIRST: when you're online
+//   you always get the latest version from GitHub Pages, so updates show up without any
+//   manual step. When offline, the last cached copy is used.
 // - Icons and the manifest are CACHE-FIRST (they rarely change).
 //
 // You only need to bump CACHE if you change the icons or manifest.
-const CACHE = "schedule-sheet-v4";
+const CACHE = "schedule-sheet-v5";
 const ASSETS = [
   "./",
   "./index.html",
@@ -14,6 +14,19 @@ const ASSETS = [
   "./icon-192.png",
   "./icon-512.png",
   "./apple-touch-icon.png",
+  "./css/app.css",
+  "./js/util.js",
+  "./js/state.js",
+  "./js/ui.js",
+  "./js/sheet.js",
+  "./js/details.js",
+  "./js/overview.js",
+  "./js/team.js",
+  "./js/board.js",
+  "./js/dialogs.js",
+  "./js/io.js",
+  "./js/commands.js",
+  "./js/main.js",
 ];
 
 self.addEventListener("install", (e) => {
@@ -37,7 +50,8 @@ self.addEventListener("activate", (e) => {
 function isPage(req) {
   if (req.mode === "navigate") return true;
   const url = new URL(req.url);
-  return url.pathname.endsWith("/") || url.pathname.endsWith(".html");
+  if (url.origin !== self.location.origin) return false;
+  return /(\/|\.html|\.js|\.css)$/.test(url.pathname);
 }
 
 function putInCache(req, res) {
