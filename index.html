@@ -193,6 +193,64 @@
       .zoom button:first-child {
         border-right: 1px solid var(--line-strong);
       }
+      .zoom button:disabled {
+        color: var(--line-strong);
+        cursor: default;
+        background: var(--surface);
+      }
+      .iconbtn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--ink-soft);
+        font-size: 14px;
+        padding: 2px 6px;
+        border-radius: 2px;
+        cursor: pointer;
+        margin-left: -10px;
+      }
+      .iconbtn:hover {
+        border-color: var(--line-strong);
+        background: #fff;
+        color: var(--ink);
+      }
+      .iconbtn:disabled {
+        visibility: hidden;
+      }
+      /* click-to-edit cells in the sheet table */
+      .num.editable,
+      .pct.editable {
+        cursor: text;
+      }
+      .row:hover .num.editable,
+      .row:hover .pct.editable {
+        color: var(--ink);
+        text-decoration: underline dotted var(--line-strong);
+        text-underline-offset: 3px;
+      }
+      .cell-in {
+        width: 100%;
+        font-family: var(--mono);
+        font-size: 11px;
+        border: 1px solid var(--red);
+        border-radius: 2px;
+        padding: 1px 2px;
+        background: #fff;
+        color: var(--ink);
+        text-align: right;
+      }
+      .cell-in:focus {
+        outline: none;
+      }
+      .cell-in.date {
+        position: absolute;
+        right: 0;
+        width: 130px;
+        z-index: 7;
+      }
+      .num,
+      .pct {
+        position: relative;
+      }
 
       .sheet {
         display: flex;
@@ -959,6 +1017,9 @@
       <span class="mark">Schedule&nbsp;Sheet</span>
       <span class="datestamp" id="datestamp" title="Jump to today"></span>
       <select class="project" id="projSel"></select>
+      <button class="iconbtn" id="renameProj" title="Rename project" aria-label="Rename project">
+        ✎
+      </button>
       <div class="viewtoggle">
         <button id="vSheet" class="on">Sheet</button>
         <button id="vOver">All projects</button>
@@ -966,6 +1027,10 @@
       </div>
       <span class="spacer"></span>
       <div class="controls">
+        <div class="zoom">
+          <button id="undoBtn" title="Undo (Ctrl/⌘+Z)" aria-label="Undo" disabled>↶</button
+          ><button id="redoBtn" title="Redo (Shift+Ctrl/⌘+Z)" aria-label="Redo" disabled>↷</button>
+        </div>
         <div class="zoom"><button id="zoomOut">−</button><button id="zoomIn">+</button></div>
         <button class="tool" id="addTask">+ Task</button>
         <button class="tool" id="addSection">+ Phase</button>
@@ -1083,30 +1148,93 @@
       }
 
       const KEY = "schedule_sheet_v2";
+      // Fill in fields that older saved data may lack, and make sure new task ids
+      // never collide with existing ones (UID = highest existing id + 1).
+      function normalize(s) {
+        let max = UID - 1;
+        Object.values(s.projects).forEach((p) =>
+          p.tasks.forEach((t) => {
+            if (!t.deps) t.deps = [];
+            if (t.assignee === undefined) t.assignee = "";
+            const n = parseInt(String(t.id).replace("t", ""));
+            if (n > max) max = n;
+          }),
+        );
+        UID = max + 1;
+        if (!s.projects[s.current]) s.current = Object.keys(s.projects)[0];
+        return s;
+      }
       function load() {
         try {
           const raw = localStorage.getItem(KEY);
           if (raw) {
-            const s = JSON.parse(raw);
-            let max = 0;
-            Object.values(s.projects).forEach((p) =>
-              p.tasks.forEach((t) => {
-                if (!t.deps) t.deps = [];
-                if (t.assignee === undefined) t.assignee = "";
-                const n = parseInt(String(t.id).replace("t", ""));
-                if (n > max) max = n;
-              }),
-            );
-            UID = max + 1;
-            return s;
+            UID = 1;
+            return normalize(JSON.parse(raw));
           }
         } catch (e) {}
         return seed();
       }
+
+      /* ===================== UNDO / REDO ===================== */
+      // save() runs after every render. It compares the projects with the last saved
+      // copy, and if anything changed, the previous copy goes on the undo stack.
+      // While dragging, history is "held" so a whole drag becomes one undo step.
+      const HISTORY_MAX = 50;
+      let undoStack = [],
+        redoStack = [],
+        lastSaved = null,
+        holdBase = null;
+      const snapshot = () => JSON.stringify(STATE.projects);
       function save() {
+        const snap = snapshot();
+        if (lastSaved !== null && snap !== lastSaved && holdBase === null) {
+          undoStack.push(lastSaved);
+          if (undoStack.length > HISTORY_MAX) undoStack.shift();
+          redoStack = [];
+        }
+        lastSaved = snap;
         try {
           localStorage.setItem(KEY, JSON.stringify(STATE));
         } catch (e) {}
+        updateUndoButtons();
+      }
+      function holdHistory() {
+        if (holdBase === null) holdBase = lastSaved;
+      }
+      function releaseHistory() {
+        if (holdBase === null) return;
+        const base = holdBase;
+        holdBase = null;
+        if (base !== lastSaved) {
+          undoStack.push(base);
+          if (undoStack.length > HISTORY_MAX) undoStack.shift();
+          redoStack = [];
+        }
+        updateUndoButtons();
+      }
+      function restore(snap) {
+        STATE.projects = JSON.parse(snap);
+        if (!STATE.projects[STATE.current]) STATE.current = Object.keys(STATE.projects)[0];
+        if (selectedId && !tasks().some((t) => t.id === selectedId)) selectedId = null;
+        lastSaved = snap; // so save() doesn't record the restore as a new change
+        fillProjects();
+        render();
+      }
+      function undo() {
+        if (!undoStack.length) return;
+        redoStack.push(lastSaved);
+        restore(undoStack.pop());
+      }
+      function redo() {
+        if (!redoStack.length) return;
+        undoStack.push(lastSaved);
+        restore(redoStack.pop());
+      }
+      function updateUndoButtons() {
+        const u = document.getElementById("undoBtn"),
+          r = document.getElementById("redoBtn");
+        if (u) u.disabled = !undoStack.length;
+        if (r) r.disabled = !redoStack.length;
       }
 
       let STATE = load();
@@ -1267,7 +1395,7 @@
         if (includeToday) {
           // Leave at least half a screen of timeline on each side of today,
           // so the view can be scrolled to put today in the middle.
-          const pad = Math.ceil(timelineViewWidth() / 2 / dayWidth) + 1;
+          const pad = Math.ceil(timelineViewWidth() / 2 / dayWidth) + 2;
           if (addDays(todayUTC, -pad) < s) s = addDays(todayUTC, -pad);
           if (addDays(todayUTC, pad) > e) e = addDays(todayUTC, pad);
         }
@@ -1353,8 +1481,11 @@
           const od = isOverdue(t) ? '<span class="odot">●</span>' : "";
           lh += `<div class="row lvl${t.level} ${t.summary ? "summary" : ""} ${selectedId === t.id ? "sel" : ""} ${t.progress >= 100 ? "done" : ""}" data-row="${t.id}">
       <div class="r-act"><span class="grip" data-grip="${t.id}" title="Drag to reorder">⠿</span>${disc}${od}<span class="name" data-name="${t.id}">${escapeHtml(t.name)}</span>${t.assignee ? `<span class="achip" style="background:${personColor(t.assignee)}" title="${escapeHtml(t.assignee)}">${escapeHtml(initials(t.assignee))}</span>` : ""}</div>
-      <div class="num">${st}</div><div class="num">${dur}</div><div class="num">${du}</div>
-      <div class="pct">${t.progress || 0}%</div></div>`;
+      ${
+        t.summary
+          ? `<div class="num">${st}</div><div class="num">${dur}</div><div class="num">${du}</div><div class="pct">${t.progress || 0}%</div>`
+          : `<div class="num editable" data-edit="start" data-id="${t.id}" title="Click to change start">${st}</div><div class="num editable" data-edit="dur" data-id="${t.id}" title="Click to change days">${dur}</div><div class="num editable" data-edit="end" data-id="${t.id}" title="Click to change due date">${du}</div><div class="pct editable" data-edit="pct" data-id="${t.id}" title="Click to change progress">${t.progress || 0}%</div>`
+      }</div>`;
         });
         left.innerHTML = lh;
 
@@ -1414,7 +1545,7 @@
       function updateHint(start, end) {
         const over = tasks().filter(isOverdue).length;
         let msg =
-          "Drag the ⠿ grip to reorder a task or phase up/down · drag a bar to move dates · double-click a name to rename · edit details in the strip below";
+          "Click Start / Dur / Due / % to edit in place · drag a bar to move dates · drag ⠿ to reorder · double-click a name to rename · Enter = new task · Ctrl/⌘+Z = undo";
         if (todayUTC > end) {
           const gap = Math.round((todayUTC - end) / DAY);
           msg =
@@ -1728,12 +1859,115 @@
           }
         });
       }
+      /* ===================== EDITING HELPERS ===================== */
+      // Used by both the bottom strip and the click-to-edit table cells.
+      // Changing Start moves the task and keeps its length; changing End/Due changes its length.
+      function setStart(t, v) {
+        if (!v) return;
+        const len = t.start && t.end ? days(parse(t.start), parse(t.end)) : 1;
+        t.start = v;
+        t.end = fmtISO(addDays(parse(v), len - 1));
+      }
+      function setEnd(t, v) {
+        if (!v) return;
+        if (!t.start || parse(v) < parse(t.start)) t.start = v;
+        t.end = v;
+      }
+      function setDuration(t, n) {
+        n = Math.max(1, Math.round(+n || 0));
+        if (!t.start) t.start = fmtISO(todayUTC);
+        t.end = fmtISO(addDays(parse(t.start), n - 1));
+      }
+      function setProgress(t, v) {
+        t.progress = Math.max(0, Math.min(100, Math.round(+v || 0)));
+      }
+
+      // Click-to-edit for the Start / Dur / Due / % cells in the sheet table.
+      function openCellEditor(id, field) {
+        clearTimeout(selectTimer);
+        if (selectedId !== id) {
+          selectedId = id;
+          render();
+        }
+        const t = tasks().find((x) => x.id === id);
+        const cell = left.querySelector(`[data-edit="${field}"][data-id="${id}"]`);
+        if (!t || !cell) return;
+        const inp = document.createElement("input");
+        inp.className = "cell-in";
+        if (field === "start" || field === "end") {
+          inp.type = "date";
+          inp.classList.add("date");
+          inp.value = (field === "start" ? t.start : t.end) || "";
+        } else {
+          inp.type = "number";
+          inp.min = field === "dur" ? 1 : 0;
+          if (field === "pct") {
+            inp.max = 100;
+            inp.step = 5;
+          }
+          inp.value =
+            field === "dur" ? (t.start ? days(parse(t.start), parse(t.end)) : 1) : t.progress || 0;
+        }
+        cell.textContent = "";
+        cell.appendChild(inp);
+        inp.focus();
+        if (inp.select && inp.type === "number") inp.select();
+        let done = false;
+        const finish = (commit) => {
+          if (done) return;
+          done = true;
+          if (commit && inp.value !== "") {
+            if (field === "start") setStart(t, inp.value);
+            else if (field === "end") setEnd(t, inp.value);
+            else if (field === "dur") setDuration(t, inp.value);
+            else setProgress(t, inp.value);
+          }
+          render();
+        };
+        inp.addEventListener("keydown", (ev) => {
+          ev.stopPropagation();
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            finish(true);
+          } else if (ev.key === "Escape") {
+            ev.preventDefault();
+            finish(false);
+          }
+        });
+        inp.addEventListener("blur", () => finish(true));
+        inp.addEventListener("click", (ev) => ev.stopPropagation());
+      }
+
+      function renameProject() {
+        const p = proj();
+        const name = prompt("Rename project:", p.name);
+        if (name === null) return;
+        const v = name.trim();
+        if (!v || v === p.name) return;
+        p.name = v;
+        fillProjects();
+        render();
+      }
+
       function renderInspector() {
         const insp = document.getElementById("inspector");
         const t = selectedId ? tasks().find((x) => x.id === selectedId) : null;
         if (!t) {
-          insp.innerHTML =
-            '<span class="empty-note">Select a row to edit its name, dates, progress, and dependencies.</span>';
+          insp.innerHTML = `<div class="field"><label>Project name</label><input type="text" id="fProjName" value="${escapeHtml(proj().name)}" style="width:220px"></div>
+    <span class="empty-note">Select a row to edit its name, dates, progress, and dependencies. Click a Start, Dur, Due or % cell to edit it in place.</span>`;
+          const pn = document.getElementById("fProjName");
+          pn.onchange = () => {
+            const v = pn.value.trim();
+            if (v) proj().name = v;
+            fillProjects();
+            render();
+          };
+          pn.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") {
+              ev.preventDefault();
+              pn.blur();
+            }
+          });
           return;
         }
         if (t.summary) {
@@ -1777,6 +2011,7 @@
     <div class="field"><label>Assignee</label><input type="text" id="fAsg" list="peopleList" value="${escapeHtml(t.assignee || "")}" placeholder="unassigned" style="width:110px"></div>
     <div class="field"><label>Start</label><input type="date" id="fStart" value="${t.start || ""}"></div>
     <div class="field"><label>End</label><input type="date" id="fEnd" value="${t.end || ""}"></div>
+    <div class="field"><label>Days</label><input type="number" class="pct-in" id="fDur" min="1" value="${t.start ? days(parse(t.start), parse(t.end)) : 1}"></div>
     <div class="field"><label>Progress %</label><input type="number" class="pct-in" id="fPct" min="0" max="100" step="5" value="${t.progress || 0}"></div>
     <div class="field"><label>Depends on (finish→start)</label><div class="deps">${chips}<select id="fDep">${opts}</select></div></div>
     <button class="tool del" id="delBtn">Delete</button>${datalistHtml()}`;
@@ -1790,22 +2025,21 @@
           t.assignee = aB.value.trim();
           render();
         };
+        const durB = document.getElementById("fDur");
         sB.onchange = () => {
-          if (sB.value) {
-            if (parse(sB.value) > parse(t.end)) t.end = sB.value;
-            t.start = sB.value;
-            render();
-          }
+          setStart(t, sB.value);
+          render();
         };
         eB.onchange = () => {
-          if (eB.value) {
-            if (parse(eB.value) < parse(t.start)) t.start = eB.value;
-            t.end = eB.value;
-            render();
-          }
+          setEnd(t, eB.value);
+          render();
+        };
+        durB.onchange = () => {
+          setDuration(t, durB.value);
+          render();
         };
         pB.onchange = () => {
-          t.progress = Math.max(0, Math.min(100, +pB.value || 0));
+          setProgress(t, pB.value);
           render();
         };
         dB.onchange = () => {
@@ -1853,6 +2087,12 @@
         if (open) {
           STATE.current = open.dataset.open;
           setView("sheet");
+          return;
+        }
+        if (e.target.closest(".cell-in")) return;
+        const ed = e.target.closest("[data-edit]");
+        if (ed && viewMode === "sheet") {
+          openCellEditor(ed.dataset.id, ed.dataset.edit);
           return;
         }
         const disc = e.target.closest("[data-disc]");
@@ -1985,6 +2225,7 @@
           origStart = parse(t.start),
           origEnd = parse(t.end);
         e.preventDefault();
+        holdHistory();
         function move(ev) {
           ev.preventDefault();
           const dd = Math.round((ev.clientX - startX) / dayWidth);
@@ -2000,6 +2241,7 @@
           document.removeEventListener("pointermove", move);
           document.removeEventListener("pointerup", up);
           document.removeEventListener("pointercancel", up);
+          releaseHistory();
         }
         document.addEventListener("pointermove", move, { passive: false });
         document.addEventListener("pointerup", up);
@@ -2037,19 +2279,31 @@
         for (let j = arr.length - 1; j >= 0; j--) if (arr[j].level === 0) return j;
         return -1;
       }
-      document.getElementById("addTask").onclick = () => {
+      // Add a task right below the selected task (or at the end of the current phase).
+      // A new task after a dated task starts the day after it ends.
+      function addTask() {
         const arr = tasks();
-        const si = currentSectionIndex();
-        const nt = T("New task", 1, { start: fmtISO(todayUTC), end: fmtISO(addDays(todayUTC, 2)) });
-        if (si < 0) arr.push(nt);
-        else {
-          const ds = descendants(si);
-          const at = ds.length ? ds[ds.length - 1] + 1 : si + 1;
-          arr.splice(at, 0, nt);
+        const sel = selectedId ? arr[indexOf(selectedId)] : null;
+        let start = todayUTC;
+        if (sel && !sel.summary && sel.end) start = addDays(parse(sel.end), 1);
+        const nt = T("New task", 1, { start: fmtISO(start), end: fmtISO(addDays(start, 2)) });
+        if (sel && !sel.summary) {
+          const i = indexOf(sel.id);
+          nt.level = sel.level;
+          arr.splice(i + 1 + descendants(i).length, 0, nt);
+        } else {
+          const si = currentSectionIndex();
+          if (si < 0) arr.push(nt);
+          else {
+            const ds = descendants(si);
+            const at = ds.length ? ds[ds.length - 1] + 1 : si + 1;
+            arr.splice(at, 0, nt);
+          }
         }
         selectedId = nt.id;
         setView("sheet");
-      };
+      }
+      document.getElementById("addTask").onclick = addTask;
       document.getElementById("addSection").onclick = () => {
         const nt = T("New phase", 0, { summary: true });
         const child = T("New task", 1, {
@@ -2065,9 +2319,20 @@
         const i = indexOf(id);
         if (i < 0) return;
         const rm = [i, ...descendants(i)];
+        const t = arr[i];
+        if (t.summary && rm.length > 1) {
+          const n = rm.length - 1;
+          if (
+            !confirm(
+              `Delete phase "${t.name}" and its ${n} task${n === 1 ? "" : "s"}? (You can undo this.)`,
+            )
+          )
+            return;
+        }
+        const ids = new Set(rm.map((k) => arr[k].id));
         for (let k = rm.length - 1; k >= 0; k--) arr.splice(rm[k], 1);
-        arr.forEach((t) => {
-          if (t.deps) t.deps = t.deps.filter((d) => d !== id);
+        arr.forEach((x) => {
+          if (x.deps) x.deps = x.deps.filter((d) => !ids.has(d));
         });
         selectedId = null;
         render();
@@ -2093,6 +2358,7 @@
           sel.appendChild(o);
         });
         sel.disabled = viewMode !== "sheet";
+        document.getElementById("renameProj").disabled = viewMode !== "sheet";
       }
       document.getElementById("projSel").onchange = (e) => {
         STATE.current = e.target.value;
@@ -2141,7 +2407,7 @@
       // Width of the visible timeline area (the scroll box minus the sticky left column).
       function timelineViewWidth() {
         const leftW = left.offsetWidth || parseInt(cssVar("--left-w")) || 0;
-        return Math.max(200, (scroll.clientWidth || window.innerWidth) - leftW);
+        return Math.max(100, (scroll.clientWidth || window.innerWidth) - leftW);
       }
       // Scroll the timeline so the red TODAY line sits in the middle of the visible area.
       function scrollToToday() {
@@ -2186,27 +2452,91 @@
         if (!f) return;
         const r = new FileReader();
         r.onload = () => {
+          let s;
           try {
-            const s = JSON.parse(r.result);
-            if (s.projects) {
-              STATE = s;
-              Object.values(STATE.projects).forEach((p) =>
-                p.tasks.forEach((t) => {
-                  if (!t.deps) t.deps = [];
-                  if (t.assignee === undefined) t.assignee = "";
-                }),
-              );
-              selectedId = null;
-              fillProjects();
-              render();
-            }
+            s = JSON.parse(r.result);
           } catch (err) {
-            alert("Could not read that file.");
+            s = null;
           }
+          e.target.value = ""; // allow importing the same file again later
+          if (
+            !s ||
+            !s.projects ||
+            typeof s.projects !== "object" ||
+            !Object.keys(s.projects).length
+          ) {
+            alert("Could not read that file.");
+            return;
+          }
+          const n = Object.keys(STATE.projects).length;
+          const m = Object.keys(s.projects).length;
+          if (
+            !confirm(
+              `Replace the ${n} project${n === 1 ? "" : "s"} on this device with the ${m} in this file? (You can undo this.)`,
+            )
+          )
+            return;
+          UID = 1;
+          STATE = normalize(s);
+          selectedId = null;
+          fillProjects();
+          render();
         };
         r.readAsText(f);
       };
       document.getElementById("printBtn").onclick = () => window.print();
+      document.getElementById("renameProj").onclick = renameProject;
+      document.getElementById("undoBtn").onclick = undo;
+      document.getElementById("redoBtn").onclick = redo;
+
+      /* ===================== KEYBOARD SHORTCUTS ===================== */
+      // Ctrl/⌘+Z undo · Shift+Ctrl/⌘+Z or Ctrl+Y redo · Enter add task below ·
+      // Delete/Backspace delete selected · ↑/↓ move selection · Esc deselect.
+      // Ignored while typing in a field, so normal text editing still works.
+      document.addEventListener("keydown", (e) => {
+        const el = document.activeElement;
+        const typing =
+          el &&
+          (el.tagName === "INPUT" ||
+            el.tagName === "SELECT" ||
+            el.tagName === "TEXTAREA" ||
+            el.isContentEditable);
+        if (typing) return;
+        const mod = e.metaKey || e.ctrlKey;
+        const k = e.key.toLowerCase();
+        if (mod && k === "z") {
+          e.preventDefault();
+          e.shiftKey ? redo() : undo();
+          return;
+        }
+        if (mod && k === "y") {
+          e.preventDefault();
+          redo();
+          return;
+        }
+        if (mod || e.altKey || viewMode !== "sheet") return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          addTask();
+        } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+          e.preventDefault();
+          deleteTask(selectedId);
+        } else if (e.key === "Escape" && selectedId) {
+          selectedId = null;
+          render();
+        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          const rows = visibleRows();
+          if (!rows.length) return;
+          e.preventDefault();
+          let k2 = rows.findIndex((r) => r.t.id === selectedId);
+          k2 =
+            k2 < 0
+              ? 0
+              : Math.max(0, Math.min(rows.length - 1, k2 + (e.key === "ArrowDown" ? 1 : -1)));
+          selectedId = rows[k2].t.id;
+          render();
+        }
+      });
 
       fillProjects();
       render();
