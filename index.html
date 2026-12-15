@@ -1447,9 +1447,9 @@
         s = addDays(s, -3);
         e = addDays(e, 4);
         if (includeToday) {
-          // Leave at least half a screen of timeline on each side of today,
-          // so the view can be scrolled to put today in the middle.
-          const pad = Math.ceil(timelineViewWidth() / 2 / dayWidth) + 2;
+          // Leave at least a screen of timeline on each side of today,
+          // so the view can always be scrolled to put today at TODAY_AT.
+          const pad = Math.ceil(timelineViewWidth() / dayWidth) + 2;
           if (addDays(todayUTC, -pad) < s) s = addDays(todayUTC, -pad);
           if (addDays(todayUTC, pad) > e) e = addDays(todayUTC, pad);
         }
@@ -2526,14 +2526,17 @@
         const leftW = left.offsetWidth || parseInt(cssVar("--left-w")) || 0;
         return Math.max(100, (scroll.clientWidth || window.innerWidth) - leftW);
       }
-      // Scroll the timeline so the red TODAY line sits in the middle of the visible area.
+      // Where the TODAY line lands across the visible timeline (0 = left edge, 1 = right edge).
+      // 0.3 shows a little of the past and mostly what's coming up.
+      const TODAY_AT = 0.3;
+      // Scroll the timeline so the red TODAY line sits at TODAY_AT of the visible area.
       function scrollToToday() {
         const tl = right.querySelector(".today");
         if (!tl) {
           scroll.scrollLeft = todayUTC > lastRange.end ? right.scrollWidth : 0;
           return;
         }
-        scroll.scrollLeft = Math.max(0, tl.offsetLeft - timelineViewWidth() / 2);
+        scroll.scrollLeft = Math.max(0, tl.offsetLeft - timelineViewWidth() * TODAY_AT);
       }
 
       function setView(v) {
