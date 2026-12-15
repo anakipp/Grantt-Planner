@@ -1114,6 +1114,7 @@
         selectedId = null,
         viewMode = "sheet",
         selectTimer = null;
+      let lastRange = { start: 0, end: 0 }; // date range of the last drawn sheet
       let ovExpanded = new Set();
       let teamExpanded = new Set();
       const PERSON_COLORS = [
@@ -1261,12 +1262,15 @@
           s = todayUTC;
           e = addDays(todayUTC, 30);
         }
-        if (includeToday) {
-          if (todayUTC < s) s = todayUTC;
-          if (todayUTC > e) e = todayUTC;
-        }
         s = addDays(s, -3);
         e = addDays(e, 4);
+        if (includeToday) {
+          // Leave at least half a screen of timeline on each side of today,
+          // so the view can be scrolled to put today in the middle.
+          const pad = Math.ceil(timelineViewWidth() / 2 / dayWidth) + 1;
+          if (addDays(todayUTC, -pad) < s) s = addDays(todayUTC, -pad);
+          if (addDays(todayUTC, pad) > e) e = addDays(todayUTC, pad);
+        }
         const wd = (new Date(s).getUTCDay() + 6) % 7;
         s = addDays(s, -wd);
         return { s, e };
@@ -1402,6 +1406,7 @@
           `<div class="canvas">${buildBg(start, end, xOf)}${todayLine(start, end, xOf)}${svg}${body}</div>`;
 
         renderInspector();
+        lastRange = { start, end };
         updateHint(start, end);
         save();
       }
@@ -2132,13 +2137,32 @@
         render();
       };
 
+      /* ===================== SCROLL TO TODAY ===================== */
+      // Width of the visible timeline area (the scroll box minus the sticky left column).
+      function timelineViewWidth() {
+        const leftW = left.offsetWidth || parseInt(cssVar("--left-w")) || 0;
+        return Math.max(200, (scroll.clientWidth || window.innerWidth) - leftW);
+      }
+      // Scroll the timeline so the red TODAY line sits in the middle of the visible area.
+      function scrollToToday() {
+        const tl = right.querySelector(".today");
+        if (!tl) {
+          scroll.scrollLeft = todayUTC > lastRange.end ? right.scrollWidth : 0;
+          return;
+        }
+        scroll.scrollLeft = Math.max(0, tl.offsetLeft - timelineViewWidth() / 2);
+      }
+
       function setView(v) {
+        const changed = v !== viewMode;
         viewMode = v;
         document.getElementById("vSheet").classList.toggle("on", v === "sheet");
         document.getElementById("vOver").classList.toggle("on", v === "over");
         document.getElementById("vTeam").classList.toggle("on", v === "team");
         fillProjects();
         render();
+        // All projects and Team open centered on today.
+        if (changed && (v === "over" || v === "team")) scrollToToday();
       }
       document.getElementById("vSheet").onclick = () => setView("sheet");
       document.getElementById("vOver").onclick = () => setView("over");
@@ -2146,11 +2170,7 @@
 
       const ds = document.getElementById("datestamp");
       ds.textContent = fmtShort(todayUTC) + " " + new Date(todayUTC).getUTCFullYear();
-      ds.onclick = () => {
-        const tl = right.querySelector(".today");
-        if (tl) scroll.scrollLeft = tl.offsetLeft - scroll.clientWidth / 2;
-        else scroll.scrollLeft = right.scrollWidth;
-      };
+      ds.onclick = () => scrollToToday();
 
       document.getElementById("exportBtn").onclick = () => {
         const blob = new Blob([JSON.stringify(STATE, null, 2)], { type: "application/json" });
