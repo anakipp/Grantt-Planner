@@ -26,9 +26,10 @@ Same pattern as your expense tracker PWA: GitHub Pages hosts it, iOS installs it
 - **Keep backups anyway.** iOS can clear a web app's storage if you delete the
   icon (and, in some regions/settings, after very long disuse). Export after any
   serious planning session — it's one tap.
-- **Updating the app:** replace `index.html` in the repo, and bump the version
-  string at the top of `sw.js` (e.g. `schedule-sheet-v2`) so devices fetch the
-  new build. Then close and reopen the app twice on the device.
+- **Updating the app:** replace `index.html` in the repo. Devices pick up the new
+  version automatically the next time the app opens while online (the service
+  worker loads the page network-first). Only bump the version string in `sw.js`
+  if you change the icons or manifest.
 - **Print/PDF for clients** works best from the desktop browser; on iPad,
   Share → Print from Safari also works.
 
