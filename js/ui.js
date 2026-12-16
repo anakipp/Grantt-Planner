@@ -430,7 +430,7 @@ function memberChip(mid, big) {
   const m = memberById(mid);
   if (!m) return "";
   const shape = m.kind === "person" ? "" : " res";
-  return `<span class="achip${shape}${big ? " big" : ""}" style="background:${personColor(m.name)}" title="${escapeHtml(m.name)}${m.kind !== "person" ? " (" + MEMBER_KINDS[m.kind] + ")" : ""}">${escapeHtml(initials(m.name))}</span>`;
+  return `<span class="achip${shape}${big ? " big" : ""}" style="background:${memberColor(m)};color:${textOn(memberColor(m))}" title="${escapeHtml(m.name)}${m.kind !== "person" ? " (" + MEMBER_KINDS[m.kind] + ")" : ""}">${escapeHtml(initials(m.name))}</span>`;
 }
 function memberOptions(selectedIds = []) {
   const groups = {};

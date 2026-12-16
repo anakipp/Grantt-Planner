@@ -234,6 +234,10 @@ function personColor(name) {
   for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return PERSON_COLORS[h % PERSON_COLORS.length];
 }
+/** A member's own color if they picked one, else a steady color from their name. */
+function memberColor(m) {
+  return (m && m.color) || personColor(m ? m.name : "");
+}
 function initials(name) {
   const w = String(name).trim().split(/\s+/);
   return (w.length > 1 ? w[0][0] + w[1][0] : String(name).slice(0, 2)).toUpperCase();

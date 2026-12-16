@@ -152,7 +152,7 @@ function openPeopleDialog() {
           .map(
             (
               m,
-            ) => `<div class="pp-row" data-m="${m.id}"><span class="pp-name">${memberChip(m.id)}<input type="text" data-mn value="${escapeHtml(m.name)}"></span>
+            ) => `<div class="pp-row" data-m="${m.id}"><span class="pp-name"><label class="pp-color" title="Change color">${memberChip(m.id, true)}<input type="color" data-mcol value="${memberColor(m)}"></label>${m.color ? '<button class="pp-reset" data-mcolreset title="Back to the default color">↺</button>' : ""}<input type="text" data-mn value="${escapeHtml(m.name)}"></span>
           <select data-mk>${Object.entries(MEMBER_KINDS)
             .map(([k, v]) => `<option value="${k}" ${m.kind === k ? "selected" : ""}>${v}</option>`)
             .join("")}</select>
@@ -174,6 +174,18 @@ function openPeopleDialog() {
         if (v) m.name = v;
         render();
       };
+      row.querySelector("[data-mcol]").onchange = (e) => {
+        m.color = e.target.value;
+        render();
+        draw(d);
+      };
+      const reset = row.querySelector("[data-mcolreset]");
+      if (reset)
+        reset.onclick = () => {
+          delete m.color;
+          render();
+          draw(d);
+        };
       row.querySelector("[data-mk]").onchange = (e) => {
         m.kind = e.target.value;
         render();
@@ -235,7 +247,7 @@ function openPeopleDialog() {
   };
   openDialog(
     "People & resources",
-    `<p class="empty-note">People and resources (roles, teams, vendors, equipment) can all be assigned to tasks, several per task. Cost = estimated hours × rate, split between assignees, plus each task's fixed cost. Hours / day is the capacity used for workload warnings.</p>
+    `<p class="empty-note">People and resources (roles, teams, vendors, equipment) can all be assigned to tasks, several per task. Cost = estimated hours × rate, split between assignees, plus each task's fixed cost. Hours / day is the capacity used for workload warnings. Click an avatar to change its color.</p>
     <div id="ppList" class="pp"></div>
     <div class="dlg-actions"><input type="text" id="ppName" placeholder="New name"><select id="ppKind">${Object.entries(
       MEMBER_KINDS,
@@ -256,7 +268,9 @@ function openPeopleDialog() {
         draw(d);
       };
       d.querySelector("#ppAdd").onclick = add;
-      d.querySelector("#ppName").onkeydown = (e) => e.key === "Enter" && add();
+      d.querySelector("#ppName").onkeydown = (e) => {
+        if (e.key === "Enter") add();
+      };
       d.querySelector("#ppCur").onchange = (e) => {
         STATE.settings.currency = e.target.value.trim();
         render();
@@ -349,7 +363,9 @@ function openFieldsDialog() {
         draw(d);
       };
       d.querySelector("#cfAdd").onclick = add;
-      d.querySelector("#cfName").onkeydown = (e) => e.key === "Enter" && add();
+      d.querySelector("#cfName").onkeydown = (e) => {
+        if (e.key === "Enter") add();
+      };
     },
     { wide: true },
   );
@@ -467,7 +483,9 @@ function openFoldersDialog() {
         draw(d);
       };
       d.querySelector("#fdAdd").onclick = add;
-      d.querySelector("#fdName").onkeydown = (e) => e.key === "Enter" && add();
+      d.querySelector("#fdName").onkeydown = (e) => {
+        if (e.key === "Enter") add();
+      };
     },
     { wide: true },
   );
@@ -515,8 +533,9 @@ function openFilterDialog() {
         closeDialog();
         render();
       };
-      d.querySelector("#flText").onkeydown = (e) =>
-        e.key === "Enter" && d.querySelector("#flApply").click();
+      d.querySelector("#flText").onkeydown = (e) => {
+        if (e.key === "Enter") d.querySelector("#flApply").click();
+      };
     },
   );
 }
@@ -794,8 +813,9 @@ function openNewProjectDialog(fromTemplate) {
         setView("sheet");
         fillProjects();
       };
-      d.querySelector("#npName").onkeydown = (e) =>
-        e.key === "Enter" && d.querySelector("#npGo").click();
+      d.querySelector("#npName").onkeydown = (e) => {
+        if (e.key === "Enter") d.querySelector("#npGo").click();
+      };
     },
   );
 }

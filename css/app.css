@@ -2476,3 +2476,40 @@ body.details-on .minimap.on {
     --left-w: 220px;
   }
 }
+/* People & resources: click the avatar to pick a color */
+.pp-color {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+  margin-right: 4px;
+}
+.pp-color input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+}
+.pp-color .achip {
+  margin-right: 0;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.pp-color:hover .achip {
+  box-shadow: 0 0 0 2px var(--ink-soft);
+}
+.pp-reset {
+  border: none;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+  padding: 0 3px;
+  font-size: 12px;
+}
+.achip.big {
+  width: 22px;
+  height: 22px;
+  font-size: 9px;
+}

@@ -58,7 +58,9 @@ function nameInput(t) {
     t.name = n.value.trim() || "Untitled";
     render();
   };
-  n.onkeydown = (ev) => ev.key === "Enter" && n.blur();
+  n.onkeydown = (ev) => {
+    if (ev.key === "Enter") n.blur();
+  };
 }
 
 /* ---------- a section (phase) ---------- */
