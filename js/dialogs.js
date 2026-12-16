@@ -256,7 +256,9 @@ function openPeopleDialog() {
         draw(d);
       };
       d.querySelector("#ppAdd").onclick = add;
-      d.querySelector("#ppName").onkeydown = (e) => e.key === "Enter" && add();
+      d.querySelector("#ppName").onkeydown = (e) => {
+        if (e.key === "Enter") add();
+      };
       d.querySelector("#ppCur").onchange = (e) => {
         STATE.settings.currency = e.target.value.trim();
         render();
@@ -349,7 +351,9 @@ function openFieldsDialog() {
         draw(d);
       };
       d.querySelector("#cfAdd").onclick = add;
-      d.querySelector("#cfName").onkeydown = (e) => e.key === "Enter" && add();
+      d.querySelector("#cfName").onkeydown = (e) => {
+        if (e.key === "Enter") add();
+      };
     },
     { wide: true },
   );
@@ -467,7 +471,9 @@ function openFoldersDialog() {
         draw(d);
       };
       d.querySelector("#fdAdd").onclick = add;
-      d.querySelector("#fdName").onkeydown = (e) => e.key === "Enter" && add();
+      d.querySelector("#fdName").onkeydown = (e) => {
+        if (e.key === "Enter") add();
+      };
     },
     { wide: true },
   );
@@ -515,8 +521,9 @@ function openFilterDialog() {
         closeDialog();
         render();
       };
-      d.querySelector("#flText").onkeydown = (e) =>
-        e.key === "Enter" && d.querySelector("#flApply").click();
+      d.querySelector("#flText").onkeydown = (e) => {
+        if (e.key === "Enter") d.querySelector("#flApply").click();
+      };
     },
   );
 }
@@ -794,8 +801,9 @@ function openNewProjectDialog(fromTemplate) {
         setView("sheet");
         fillProjects();
       };
-      d.querySelector("#npName").onkeydown = (e) =>
-        e.key === "Enter" && d.querySelector("#npGo").click();
+      d.querySelector("#npName").onkeydown = (e) => {
+        if (e.key === "Enter") d.querySelector("#npGo").click();
+      };
     },
   );
 }
